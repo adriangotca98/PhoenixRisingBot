@@ -121,4 +121,4 @@ class GetCrewView(discord.ui.View):
         self.disable_all_items()
         await interaction.response.edit_message(view=self)
         message = await GetCrewLogic(self.ctx, self.crew).doWork()
-        await self.ctx.send_followup(message)
+        await self.ctx.send_followup(message, ephemeral=True)

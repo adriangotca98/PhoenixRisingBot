@@ -1,18 +1,27 @@
+import asyncio
 from pymongo import collection
 import time
 import discord
 import constants
 
 
-async def init_bot(bot: discord.Bot):
+def _get_leaderboard_channel_ids() -> list[tuple[str, int]]:
     crewNames = getCrewNames(constants.configCollection)
     if crewNames is None:
-        return
+        return []
+    channel_ids = []
     for crew in crewNames:
         channelId = getDbField(constants.crewCollection, crew, "leaderboard_id")
         if not isinstance(channelId, int):
             continue
-        channel = bot.get_channel(channelId)
+        channel_ids.append((crew, channelId))
+    return channel_ids
+
+
+async def init_bot(bot: discord.Bot):
+    channel_ids = await asyncio.to_thread(_get_leaderboard_channel_ids)
+    for crew, channel_id in channel_ids:
+        channel = bot.get_channel(channel_id)
         if not isinstance(channel, discord.TextChannel):
             continue
         constants.scores[crew] = computeScoreFromChannelName(channel.name)

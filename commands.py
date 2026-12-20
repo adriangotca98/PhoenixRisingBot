@@ -1,5 +1,4 @@
 import discord
-import asyncio
 import logging
 from discord.ext import commands
 import constants
@@ -356,13 +355,13 @@ async def current_season(ctx: discord.ApplicationContext):
     )
 
 
-async def main():
+def main():
     if not constants.discord_bot_token:
         raise RuntimeError(
             "Discord bot token missing. Set DISCORD_BOT_TOKEN or configure discord_token in MongoDB."
         )
-    await bot.start(constants.discord_bot_token)
+    bot.run(constants.discord_bot_token)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

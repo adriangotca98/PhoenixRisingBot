@@ -1,4 +1,5 @@
 import os
+import threading
 import unittest
 from types import SimpleNamespace
 from typing import Any, cast
@@ -118,6 +119,21 @@ class UtilityTests(unittest.TestCase):
 
 
 class UtilityAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_init_bot_reads_leaderboard_data_off_event_loop(self):
+        loop_thread = threading.get_ident()
+        database_thread = []
+        bot = SimpleNamespace(get_channel=Mock())
+
+        def read_database():
+            database_thread.append(threading.get_ident())
+            return []
+
+        with patch("utils._get_leaderboard_channel_ids", side_effect=read_database):
+            await utils.init_bot(cast(Any, bot))
+
+        self.assertEqual(1, len(database_thread))
+        self.assertNotEqual(loop_thread, database_thread[0])
+
     async def test_init_bot_returns_when_no_crew_names_are_configured(self):
         bot = SimpleNamespace(get_channel=Mock())
         with patch("utils.getCrewNames", return_value=None), patch(
