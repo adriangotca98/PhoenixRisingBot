@@ -15,9 +15,9 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-logger = logging.getLogger("phoenix_rising_bot")
+logger = logging.getLogger("eternal_phoenix_bot")
 
-description = """Phoenix Rising family bot, Fawkes."""
+description = """Eternal Phoenix family bot, Fawkes."""
 
 intents = discord.Intents.default()
 intents.members = True
@@ -348,7 +348,7 @@ async def makeTransfers(ctx: discord.ApplicationContext):
     description="Gets the current season we're in",
     guild_ids=[constants.risingServerId],
 )
-@commands.has_role("Phoenix Rising")
+@commands.has_role("Eternal Phoenix")
 async def current_season(ctx: discord.ApplicationContext):
     await ctx.send_response(
         constants.commandsMessages["current_season"](), ephemeral=True, delete_after=60
