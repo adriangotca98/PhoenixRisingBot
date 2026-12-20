@@ -2,6 +2,12 @@ import discord
 import constants
 import utils
 from members import logic as members_logic
+from models import Move
+from transfer_service import (
+    calculate_available_accounts,
+    validate_destination,
+    validate_history,
+)
 
 
 async def unregisterTransfer(
@@ -25,11 +31,11 @@ async def unregisterTransfer(
             return "Too many moves found, add crew_from and crew_to and try again."
         move = moves[0]
     else:
-        move = list(
-            constants.movesCollection.find(
-                {"player": player.id, "crew_from": crewFrom, "crew_to": crewTo}
-            )
-        )[0]
+        move = constants.movesCollection.find_one(
+            {"player": player.id, "crew_from": crewFrom, "crew_to": crewTo}
+        )
+        if move is None:
+            return "No matching transfer found."
     constants.movesCollection.delete_one({"player": move["player"]})
     await deleteMovementFromMessage(ctx, move["crew_from"], "OUT")
     await deleteMovementFromMessage(ctx, move["crew_to"], "IN")
@@ -74,7 +80,7 @@ async def updateMovementsMessage(
                 member = await guild.fetch_member(move.get("player"))
             else:
                 member = None
-        except (discord.Forbidden, discord.HTTPException):
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             constants.movesCollection.delete_many({"player": move.get("player")})
             continue
         if member is not None:
@@ -91,7 +97,7 @@ async def updateMovementsMessage(
             )
         newMessage += "\n"
         idx += 1
-    await message.edit(newMessage)
+    await message.edit(content=newMessage)
 
 
 async def sendMessageToAdminChat(
@@ -176,8 +182,12 @@ async def deleteMovementFromMessage(
 
 
 async def updateVacancies(
-    ctx: discord.ApplicationContext, crew_name: str, members_list: list = []
+    ctx: discord.ApplicationContext,
+    crew_name: str,
+    members_list: list | None = None,
 ):
+    if members_list is None:
+        members_list = []
     currentSeason = utils.getCurrentSeason(constants.configCollection)
     currentSeasonCount = len(members_list)
     vacanciesEntry = constants.vacanciesCollection.find_one({}) or {}
@@ -206,6 +216,9 @@ async def updateVacancies(
         {"$set": {crew_name: {"current": currentSeasonCount, "next": nextSeasonCount}}},
     )
     if crew_name in utils.getCrewNames(constants.configCollection):
+        vacanciesEntry.setdefault(
+            crew_name, {"current": currentSeasonCount, "next": nextSeasonCount}
+        )
         vacanciesEntry[crew_name]["current"] = currentSeasonCount
         vacanciesEntry[crew_name]["next"] = nextSeasonCount
     messageContent = "**__Latest Crew Vacancies__**\n\n"
@@ -245,16 +258,16 @@ async def processTransfer(
     pingAdmin: bool,
     shouldKick: bool,
 ):
-    if crewFrom == "New to family" and crewTo == "Out of family":
-        return (
-            "A player can't be new to family and going out of family at the same time"
-        )
-    if crewFrom == crewTo:
-        return "A move can't take place within the same crew."
-    if crewTo == "Out of family" and shouldKick is None:
-        return "Set should_kick for this kind of move."
-    if season < utils.getCurrentSeason(constants.configCollection):
-        return "Transfers can only happen in the future or in the current season"
+    destination_result = validate_destination(
+        crewFrom,
+        crewTo,
+        numberOfAccounts,
+        season,
+        utils.getCurrentSeason(constants.configCollection),
+        shouldKick,
+    )
+    if destination_result is not None:
+        return destination_result.message
     message = await processMovement(
         ctx, crewFrom, crewTo, player, numberOfAccounts, season, pingAdmin, shouldKick
     )
@@ -271,7 +284,7 @@ async def processMovement(
     pingAdmin: bool,
     shouldKick: bool,
 ) -> str:
-    historyCheck = checkHistory(ctx, player, crewFrom, season)
+    historyCheck = checkHistory(player, crewFrom, season)
     if not historyCheck[0]:
         return historyCheck[1]
     if not checkForNumberOfAccounts(player, crewFrom, season, numberOfAccounts):
@@ -279,22 +292,15 @@ async def processMovement(
             "The player has too many accounts registered to transfer with this transfer included. "
             "Check the multiple or remove from the existing transfers for this player first."
         )
-    movementData = constants.movesCollection.find_one(
-        {"player": player.id, "crew_from": crewFrom, "crew_to": crewTo}
+    move = Move(
+        player_id=player.id,
+        crew_from=crewFrom,
+        crew_to=crewTo,
+        number_of_accounts=numberOfAccounts,
+        season=season,
+        should_kick=bool(shouldKick),
     )
-    if movementData is not None:
-        constants.movesCollection.delete_one(
-            {"player": player.id, "crew_from": crewFrom, "crew_to": crewTo}
-        )
-    objectToInsert = {
-        "player": player.id,
-        "crew_from": crewFrom,
-        "crew_to": crewTo,
-        "number_of_accounts": numberOfAccounts,
-        "season": season,
-        "should_kick": shouldKick,
-    }
-    constants.movesCollection.insert_one(objectToInsert)
+    constants.moveRepository.replace(move)
     crewFromData = constants.crewCollection.find_one({"key": crewFrom}, {"_id": 0})
     if crewFromData is not None:
         outMessage = await utils.getMessage(
@@ -327,10 +333,9 @@ async def makeTransfers(ctx: discord.ApplicationContext):
     transfers = list(constants.movesCollection.find({"season": currentSeason}))
     crewsToUpdateMembers = set()
     for transfer in transfers:
-        print(f"Processing {transfer}")
         try:
             player = await ctx.guild.fetch_member(transfer["player"])
-        except (discord.Forbidden, discord.HTTPException):
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             constants.movesCollection.delete_many({"player": transfer["player"]})
             continue
         await addOrRemoveRoleAndUpdateMultiple(
@@ -402,26 +407,20 @@ async def addOrRemoveRoleAndUpdateMultiple(
             )
 
 
-def checkHistory(
-    ctx: discord.ApplicationContext, player: discord.Member, crewName: str, season: int
-):
-    movesData = list(
-        constants.movesCollection.find({"player": player.id, "season": {"$lt": season}})
-    )
-    movesData.sort(key=lambda elem: elem.get("season"))
-    if len(movesData) != 0:
-        lastMove = movesData[-1]
-        if lastMove.get("crew_to") != crewName:
-            return (
-                False,
-                f"I looked at this player history of movements and from what I can see, he will NOT be in "
-                f"**{crewName}** at the time of the transfer. "
-                f"Last move is registered to {lastMove.get('crew_to')} in season {lastMove('season')}. "
-                f"If your move is before that you'll have to redo the path till then so we don't risk missing links"
-                f" between seasons. Talk with <@308561593858392065> about how to do this.",
-            )
+def checkHistory(player: discord.Member, crewName: str, season: int):
+    moves = constants.moveRepository.history_before(player.id, season)
+    historyResult = validate_history(moves, crewName)
+    if historyResult is not None:
+        lastMove = moves[-1]
+        return (
+            False,
+            f"{historyResult.message} "
+            f"Last move is registered to {lastMove.crew_to} in season {lastMove.season}. "
+            "If this move is earlier, redo the complete path through the season.",
+        )
+    if moves:
         return True, "history"
-    hasRole = checkRole(ctx, player, crewName)
+    hasRole = checkRole(player, crewName)
     if not hasRole:
         return (
             False,
@@ -433,36 +432,24 @@ def checkHistory(
 def checkForNumberOfAccounts(
     player: discord.Member, crewName: str, season: int, numberOfAccountsToMoveNext: int
 ):
-    multipleData = constants.multipleAccountsCollection.find_one(
-        {"key": crewName}, {"_id": 0, str(player.id): 1}
+    registeredAccounts = constants.multipleAccountsRepository.get_count(
+        crewName, player.id
     )
-    if multipleData is None or str(player.id) not in multipleData.keys():
-        numberOfAccountsAvailableToMove = 1
-    else:
-        numberOfAccountsAvailableToMove = multipleData[str(player.id)]
-    movesBeforeTheSeason = constants.movesCollection.find(
-        {"player": player.id, "crew_from": crewName, "season": {"$lt": season}}
+    existingMoves = constants.moveRepository.find_for_player_from_crew(
+        player.id, crewName, season
     )
-    for move in movesBeforeTheSeason:
-        numberOfAccountsAvailableToMove -= move.get("number_of_accounts") or 1
-    existingMovesData = constants.movesCollection.find(
-        {"player": player.id, "crew_from": crewName}
+    numberOfAccountsAvailableToMove = calculate_available_accounts(
+        registeredAccounts, existingMoves
     )
-    for existingMove in existingMovesData:
-        numAccounts = existingMove.get("number_of_accounts") or 1
-        numberOfAccountsAvailableToMove -= numAccounts
     return numberOfAccountsAvailableToMove >= numberOfAccountsToMoveNext
 
 
-def checkRole(ctx: discord.ApplicationContext, player: discord.Member, crewName: str):
-    crewData = constants.crewCollection.find_one(
-        {"key": crewName}, {"_id": 0, "member": 1}
-    )
+def checkRole(player: discord.Member, crewName: str):
     if crewName == "New to family":
         return True
-    if crewData is None:
+    crew = constants.crewRepository.find_by_key(crewName)
+    if crew is None or crew.member_role_id is None:
         return False
-    roleId = crewData.get("member")
-    if player.get_role(roleId) is None:
+    if player.get_role(crew.member_role_id) is None:
         return False
     return True

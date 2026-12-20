@@ -4,7 +4,9 @@ import constants
 
 
 async def setScore(ctx: discord.ApplicationContext, crewName: str, score: str):
-    print(f"Setting score {str(score)} for {crewName}")
+    scoreValue = int(score)
+    if scoreValue < 0:
+        return "Score must be non-negative."
     channelId = (
         utils.getDbField(constants.crewCollection, crewName, "leaderboard_id") or -1
     )
@@ -15,10 +17,10 @@ async def setScore(ctx: discord.ApplicationContext, crewName: str, score: str):
         return
     channelName = channel.name
     newChannelName = channelName.strip("0123456789'`’") + utils.getScoreWithSeparator(
-        int(score)
+        scoreValue
     )
     await channel.edit(name=newChannelName)
-    constants.scores[crewName] = int(score)
+    constants.scores[crewName] = scoreValue
     await reorderChannels(ctx, constants.scores, crewName)
 
 
@@ -28,6 +30,8 @@ async def reorderChannels(
     sortedScores = dict(
         sorted(scoresDict.items(), key=lambda item: item[1], reverse=True)
     )
+    if not sortedScores:
+        return
     channelId = (
         utils.getDbField(constants.crewCollection, crewName, "leaderboard_id") or -1
     )

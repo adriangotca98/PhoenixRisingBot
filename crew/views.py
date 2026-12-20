@@ -49,6 +49,8 @@ class RemoveCrewView(discord.ui.View):
     async def crewSelectCallback(
         self, select: discord.ui.Select, interaction: discord.Interaction
     ):
+        if not isinstance(select.values[0], str):
+            return
         self.crew = select.values[0]
         select = utils.updateSelect(select)
         self.maybeAddButton()
@@ -73,6 +75,8 @@ class EditCrewView(discord.ui.View):
     async def crewSelectCallback(
         self, select: discord.ui.Select, interaction: discord.Interaction
     ):
+        if not isinstance(select.values[0], str):
+            return
         self.crew = select.values[0]
         select = utils.updateSelect(select)
         await self.maybeSendModal(interaction)
@@ -110,6 +114,8 @@ class GetCrewView(discord.ui.View):
     async def crewSelectCallback(
         self, select: discord.ui.Select, interaction: discord.Interaction
     ):
+        if not isinstance(select.values[0], str):
+            return
         self.crew = select.values[0]
         select = utils.updateSelect(select)
         self.disable_all_items()

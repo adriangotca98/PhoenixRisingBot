@@ -13,6 +13,7 @@ class MakeTransfersView(discord.ui.View):
     async def yesButtonCallback(
         self, button: discord.Button, interaction: discord.Interaction
     ):
+        _ = button
         self.disable_all_items()
         message = await logic.makeTransfers(self.ctx)
         await interaction.response.edit_message(view=self)
@@ -22,6 +23,7 @@ class MakeTransfersView(discord.ui.View):
     async def noButtonCallback(
         self, button: discord.Button, interaction: discord.Interaction
     ):
+        _ = button
         self.disable_all_items()
         await interaction.response.edit_message(view=self)
         await self.ctx.send_followup(

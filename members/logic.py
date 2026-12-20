@@ -59,7 +59,7 @@ async def getPlayersResponse(ctx: discord.ApplicationContext, key: str):
         return
     response = getMembers(
         guild,
-        crewName,
+        key,
         adminRole,
         leaderRole,
         memberRole,
@@ -88,7 +88,7 @@ async def getPlayersResponse(ctx: discord.ApplicationContext, key: str):
 
 def getMembers(
     guild: discord.Guild,
-    crewName: str,
+    crewKey: str,
     adminRole: discord.Role | None,
     leaderRole: discord.Role | None,
     memberRole: discord.Role,
@@ -115,7 +115,7 @@ def getMembers(
                     response.append(newMemberStruct)
             else:
                 constants.multipleAccountsCollection.update_one(
-                    {"key": crewName}, {"$unset": {memberId: ""}}
+                    {"key": crewKey}, {"$unset": {memberId: ""}}
                 )
     return response
 
@@ -125,14 +125,6 @@ async def kickOrBanOrUnban(
 ):
     for guild in bot.guilds:
         if guild.id == constants.risingServerId:
-            print(
-                "Doing "
-                + op
-                + " for user: "
-                + user.name
-                + " in the server named: "
-                + guild.name
-            )
             if op == "kick":
                 await guild.kick(user, reason=reason)
             elif op == "ban":
@@ -142,18 +134,12 @@ async def kickOrBanOrUnban(
 
 
 def processMultiple(user: discord.Member, crewName: str, numberOfAccounts: int):
-    memberRoleId = utils.getDbField(constants.crewCollection, crewName, "member")
-    if not isinstance(memberRoleId, int):
+    crew = constants.crewRepository.find_by_key(crewName)
+    if crew is None or crew.member_role_id is None:
         return "Database error. Contact @AdrianG98RO for fixing it."
-    if not user.get_role(memberRoleId):
+    if not user.get_role(crew.member_role_id):
         return "User does not have crew role! Add crew role and try again."
-    memberId = str(user.id)
-    if numberOfAccounts != 1:
-        constants.multipleAccountsCollection.find_one_and_update(
-            {"key": crewName}, {"$set": {memberId: numberOfAccounts}}, upsert=True
-        )
-    else:
-        constants.multipleAccountsCollection.find_one_and_update(
-            {"key": crewName}, {"$unset": {memberId: ""}}
-        )
+    constants.multipleAccountsRepository.set_count(
+        crewName, user.id, numberOfAccounts
+    )
     return "Multiple accounts recorded!"

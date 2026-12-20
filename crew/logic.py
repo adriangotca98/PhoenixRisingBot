@@ -19,6 +19,13 @@ class AddCrewLogic:
         self.region = region
         self.shortname = shortname
         self.longname = longname
+        self.adminRole: discord.Role | None = None
+        self.memberRole: discord.Role | None = None
+        self.leaderRole: discord.Role | None = None
+        self.leaderboardChannel: discord.TextChannel | None = None
+        self.membersChannel: discord.TextChannel | None = None
+        self.adminChannel: discord.TextChannel | None = None
+        self.categoryChannel: discord.CategoryChannel | None = None
         if self.shortname.count(" ") != 0:
             raise ValueError("Shortname cannot contain spaces.")
         if constants.crewCollection.find_one({"key": self.shortname}) != None:
@@ -32,6 +39,16 @@ class AddCrewLogic:
         await self.__addRoles()
         await self.__addCategory()
         await self.__addChannels()
+        if (
+            self.adminRole is None
+            or self.memberRole is None
+            or self.leaderRole is None
+            or self.leaderboardChannel is None
+            or self.membersChannel is None
+            or self.adminChannel is None
+            or self.categoryChannel is None
+        ):
+            raise RuntimeError("Crew entities were not created completely.")
         constants.crewCollection.insert_one(
             {
                 "key": self.shortname,
@@ -95,7 +112,7 @@ class AddCrewLogic:
             prefixes.get("category", {}) if isinstance(prefixes, dict) else {}
         )
         belowCategoryChannel = self.guild.get_channel(belowCrewData["category_id"])
-        overwrites = self.__getOverwritesFromDust()
+        overwrites = self.__getOverwritesFromDragon()
         if belowCategoryChannel is None:
             raise RuntimeError("Error in getting the below category channel...")
         name = constants.categoryCommon + " ".join(self.shortname.upper())
@@ -107,7 +124,7 @@ class AddCrewLogic:
             raise RuntimeError("Error in creating the category channel...")
 
     async def __addChannels(self):
-        overwrites = self.__getOverwritesFromDust("CHANNEL")
+        overwrites = self.__getOverwritesFromDragon("CHANNEL")
         await self.guild.create_text_channel(
             "🅒】" + self.shortname + "┃chat",
             category=self.categoryChannel,
@@ -171,28 +188,32 @@ class AddCrewLogic:
             category=leaderboardCategory,
         )
 
-    def __getOverwritesFromDust(
+    def __getOverwritesFromDragon(
         self,
         channelOrCategory: str = "CATEGORY",
     ):
-        dustData = constants.crewCollection.find_one({"key": "dust"}) or {}
-        dustCategoryId = dustData.get("category_id", -1)
-        dustCategory = self.guild.get_channel(dustCategoryId)
-        dustMemberRole = utils.getRole(self.ctx, dustData.get("member", -1))
+        dragonData = constants.crewCollection.find_one({"key": "dragon"}) or {}
+        dragonCategoryId = dragonData.get("category_id", -1)
+        dragonCategory = self.guild.get_channel(dragonCategoryId)
+        dragonMemberRole = utils.getRole(self.ctx, dragonData.get("member", -1))
         if (
-            not isinstance(dustCategory, discord.CategoryChannel)
-            or dustMemberRole is None
+            not isinstance(dragonCategory, discord.CategoryChannel)
+            or dragonMemberRole is None
+            or self.memberRole is None
         ):
             return {}
-        dustChatChannel = list(
-            filter(lambda channel: channel.name.endswith("chat"), dustCategory.channels)
-        )[0]
-        categoryOverwrites = dustCategory.overwrites
-        categoryOverwrites[self.memberRole] = categoryOverwrites[dustMemberRole]
-        del categoryOverwrites[dustMemberRole]
-        channelOverwrites = dustChatChannel.overwrites
-        channelOverwrites[self.memberRole] = channelOverwrites[dustMemberRole]
-        del channelOverwrites[dustMemberRole]
+        dragonChatChannel = list(
+            filter(lambda channel: channel.name.endswith("chat"), dragonCategory.channels)
+        )
+        if not dragonChatChannel:
+            return {}
+        dragonChatChannel = dragonChatChannel[0]
+        categoryOverwrites = dict(dragonCategory.overwrites)
+        categoryOverwrites[self.memberRole] = categoryOverwrites[dragonMemberRole]
+        del categoryOverwrites[dragonMemberRole]
+        channelOverwrites = dict(dragonChatChannel.overwrites)
+        channelOverwrites[self.memberRole] = channelOverwrites[dragonMemberRole]
+        del channelOverwrites[dragonMemberRole]
         if channelOrCategory == "CHANNEL":
             return channelOverwrites
         return categoryOverwrites
@@ -221,7 +242,7 @@ class AddCrewLogic:
                         {"key": {"$ne": "ice"}},
                     ]
                 },
-                sort={"key": pymongo.ASCENDING},
+                sort=[("key", pymongo.ASCENDING)],
             )
             or {}
         )
@@ -264,9 +285,10 @@ class RemoveCrewLogic:
         self.guild: discord.Guild = self.ctx.guild
         if self.guild is None:
             raise ValueError("Error in getting the guild...")
-        self.crewData = constants.crewCollection.find_one({"key": self.shortname})
-        if self.crewData is None:
+        crewData = constants.crewCollection.find_one({"key": self.shortname})
+        if crewData is None:
             raise ValueError("Crew not in the db...")
+        self.crewData: dict = crewData
 
     async def doWork(self) -> str:
         await self.__deleteChannelsAndCategoryAndRoles()
@@ -290,7 +312,9 @@ class RemoveCrewLogic:
         return f"All good. Crew {self.shortname} was deleted from DB, as well as channels and roles."
 
     async def __deleteEntity(self, key: str, getFunction):
-        id = self.crewData[key]
+        id = self.crewData.get(key)
+        if not isinstance(id, int):
+            return
         channelOrCategoryOrRole = getFunction(id)
         if channelOrCategoryOrRole is None:
             return
@@ -330,9 +354,9 @@ class RemoveCrewLogic:
                 alteredCrews.add(move["crew_to"])
         for crew in alteredCrews:
             await transfers_logic.updateVacancies(self.ctx, crew)
-        await transfers_logic.updateVacancies(
-            self.ctx, utils.getCrewNames(constants.configCollection)[0]
-        )
+        crewNames = utils.getCrewNames(constants.configCollection)
+        if crewNames:
+            await transfers_logic.updateVacancies(self.ctx, crewNames[0])
 
 
 class EditCrewLogic:
@@ -350,16 +374,17 @@ class EditCrewLogic:
         self.guild: discord.Guild = self.ctx.guild
         if self.guild is None:
             raise ValueError("Error in getting the guild...")
-        self.crewData = constants.crewCollection.find_one({"key": self.crew})
-        if self.crewData is None:
+        crewData = constants.crewCollection.find_one({"key": self.crew})
+        if crewData is None:
             raise ValueError("Crew not in the db...")
+        self.crewData: dict = crewData
 
     async def doWork(self):
         if self.fieldToEdit == "Short crew name":
             await self.__editShortName()
         elif self.fieldToEdit == "Long crew name":
             self.__editLongName()
-        elif self.fieldToEdit == "Wildcard schedule link":
+        elif self.fieldToEdit == "Wildcard Schedule Link":
             self.__editWildcardScheduleLink()
         elif self.fieldToEdit == "Min RP":
             self.__editMinRP()
@@ -401,9 +426,9 @@ class EditCrewLogic:
         constants.vacanciesCollection.update_one(
             {}, {"$rename": {self.crew: self.newValue}}
         )
-        await transfers_logic.updateVacancies(
-            self.ctx, utils.getCrewNames(constants.configCollection)[0]
-        )
+        crewNames = utils.getCrewNames(constants.configCollection)
+        if crewNames:
+            await transfers_logic.updateVacancies(self.ctx, crewNames[0])
         await members_logic.getPlayersResponse(self.ctx, self.newValue)
 
     def __updateCrewData(self):
@@ -436,18 +461,25 @@ class EditCrewLogic:
         )
 
     async def __editChannelNames(self):
-        categoryChannel = self.guild.get_channel(self.crewData["category_id"])
+        categoryId = self.crewData.get("category_id")
+        categoryChannel = (
+            self.guild.get_channel(categoryId)
+            if isinstance(categoryId, int)
+            else None
+        )
         if isinstance(categoryChannel, discord.CategoryChannel):
             for channel in categoryChannel.channels:
                 await channel.edit(name=channel.name.replace(self.crew, self.newValue))
 
         channels = [
-            self.crewData["leaderboard_id"],
-            self.crewData["admin_channel_id"],
-            self.crewData["members_channel_id"],
+            self.crewData.get("leaderboard_id"),
+            self.crewData.get("admin_channel_id"),
+            self.crewData.get("members_channel_id"),
         ]
 
         for channel_id in channels:
+            if not isinstance(channel_id, int):
+                continue
             channel = self.guild.get_channel(channel_id)
             if channel:
                 await channel.edit(name=channel.name.replace(self.crew, self.newValue))
@@ -491,15 +523,21 @@ class GetCrewLogic:
         return ""
 
     def __getLeader(self):
-        leaderRole = utils.getRole(
-            self.ctx, utils.getDbField(constants.crewCollection, self.crew, "leader")
-        )
+        roleId = utils.getDbField(constants.crewCollection, self.crew, "leader")
+        if not isinstance(roleId, int):
+            return "-"
+        leaderRole = utils.getRole(self.ctx, roleId)
+        if leaderRole is None or not leaderRole.members:
+            return "-"
         return f"<@{leaderRole.members[0].id}>"
 
     def __getAdmins(self):
-        adminRole = utils.getRole(
-            self.ctx, utils.getDbField(constants.crewCollection, self.crew, "admin")
-        )
+        roleId = utils.getDbField(constants.crewCollection, self.crew, "admin")
+        if not isinstance(roleId, int):
+            return "-"
+        adminRole = utils.getRole(self.ctx, roleId)
+        if adminRole is None:
+            return "-"
         return "\n".join(map(lambda member: f"  - <@{member.id}>", adminRole.members))
 
     def __getWildcardLink(self):

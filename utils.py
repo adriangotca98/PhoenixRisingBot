@@ -2,35 +2,35 @@ from pymongo import collection
 import time
 import discord
 import constants
-import utils
 
 
 async def init_bot(bot: discord.Bot):
-    crewNames = utils.getCrewNames(constants.configCollection)
+    crewNames = getCrewNames(constants.configCollection)
     if crewNames is None:
         return
     for crew in crewNames:
-        channelId = utils.getDbField(constants.crewCollection, crew, "leaderboard_id")
+        channelId = getDbField(constants.crewCollection, crew, "leaderboard_id")
         if not isinstance(channelId, int):
             continue
         channel = bot.get_channel(channelId)
         if not isinstance(channel, discord.TextChannel):
             continue
-        constants.scores[crew] = utils.computeScoreFromChannelName(channel.name)
+        constants.scores[crew] = computeScoreFromChannelName(channel.name)
 
 
 async def getMessage(
     ctx, crewData: dict, keyToGet: str, channelKey: str, initialMessage: str
 ):
-    if keyToGet not in crewData.keys():
+    if keyToGet not in crewData:
         message = await updateMessage(ctx, crewData, keyToGet, initialMessage)
     else:
         channelId = crewData[channelKey]
         channel = ctx.bot.get_channel(channelId)
+        if not isinstance(channel, discord.TextChannel):
+            return await updateMessage(ctx, crewData, keyToGet, initialMessage)
         try:
             message = await channel.fetch_message(crewData[keyToGet])
         except discord.errors.NotFound:
-            print("Message not found. Creating another one :)")
             message = await updateMessage(ctx, crewData, keyToGet, initialMessage)
     return message
 
@@ -59,7 +59,6 @@ def updateSelect(select: discord.ui.Select):
 
 
 def resetSelect(view: discord.ui.View, optionsMap):
-    index = 0
     for child in view.children:
         if isinstance(child, discord.ui.Select) and child.custom_id in optionsMap:
             child.options = list(
@@ -68,28 +67,28 @@ def resetSelect(view: discord.ui.View, optionsMap):
                     optionsMap[child.custom_id],
                 )
             )
-            index += 1
 
 
 def computeScoreFromChannelName(name: str) -> int:
-    number = ""
-    for char in name:
-        if char.isnumeric():
-            number += char
-    return int(number)
+    digits = "".join(char for char in name if char.isdigit())
+    return int(digits or 0)
 
 
 def getPushCrewNames(crewCollection: collection.Collection) -> list[str]:
-    crews = list(
-        map(
-            lambda entry: entry.get("key"),
-            crewCollection.find({"leaderboard_id": {"$exists": False}}, {"key": True}),
+    return [
+        entry["key"]
+        for entry in crewCollection.find(
+            {"leaderboard_id": {"$exists": False}}, {"key": True}
         )
-    )
-    return crews
+        if isinstance(entry.get("key"), str)
+    ]
 
 
 def getScoreWithSeparator(intScore: int) -> str:
+    if intScore == 0:
+        return "0"
+    if intScore < 0:
+        raise ValueError("Score must be non-negative.")
     scoreWithSeparator = ""
     while intScore > 0:
         number = str(intScore % 1000)
@@ -97,9 +96,7 @@ def getScoreWithSeparator(intScore: int) -> str:
             number = "0" + number
         scoreWithSeparator = "’" + number + scoreWithSeparator
         intScore //= 1000
-    while scoreWithSeparator[0] == "0" or scoreWithSeparator[0] == "’":
-        scoreWithSeparator = scoreWithSeparator[1:]
-    return scoreWithSeparator
+    return scoreWithSeparator.lstrip("0’")
 
 
 def getRole(ctx: discord.ApplicationContext, roleId: int) -> discord.Role | None:
@@ -119,35 +116,31 @@ def getDbField(
     return entry.get(subkey)
 
 
-def getCrewNames(configCollection) -> list:
-    crewNames = getDbField(configCollection, "crews", "value")
-    if crewNames is None:
-        return []
-    if not isinstance(crewNames, list):
-        return []
-    crewNames.sort()
-    return crewNames
+def getCrewNames(_configCollection) -> list:
+    del _configCollection
+    return constants.configRepository.crew_names()
 
 
-def getCrewRegion(configCollection) -> dict:
-    entry = getDbField(configCollection, "crew_region", "value")
-    if not isinstance(entry, dict):
-        return {}
-    return entry
+def getCrewRegion(_configCollection) -> dict:
+    del _configCollection
+    return constants.configRepository.crew_regions()
 
 
-def getCurrentSeason(configCollection) -> int:
-    timestamp = getDbField(configCollection, "time", "value")
-    if not isinstance(timestamp, int):
-        timestamp = 0
+def getCurrentSeason(_configCollection) -> int:
+    del _configCollection
+    timestamp = constants.configRepository.season_start_timestamp()
     return int((time.time() - (timestamp or 0)) / 60 / 60 / 24 / 7 / 2) + 166
 
 
 def getRegionKey(crew):
-    region = constants.configCollection.find_one({"key": "crew_region"})["value"]
-    if crew in region["EU"]:
+    entry = constants.configCollection.find_one({"key": "crew_region"})
+    region = entry.get("value") if entry else {}
+    if not isinstance(region, dict):
+        return ""
+    if crew in region.get("EU", []):
         return "EU"
-    if crew in region["US"]:
+    if crew in region.get("US", []):
         return "US"
-    if crew in region["AUS/JPN"]:
+    if crew in region.get("AUS/JPN", []):
         return "AUS/JPN"
+    return ""

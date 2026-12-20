@@ -1,4 +1,6 @@
 import discord
+import asyncio
+import logging
 from discord.ext import commands
 import constants
 import utils
@@ -9,6 +11,12 @@ from push.views import StartPushView, EndPushView
 from score.views import ScoreView
 from transfers.views import TransferView, CancelTransferView
 from transfers import logic as transfers_logic
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("phoenix_rising_bot")
 
 description = """Phoenix Rising family bot, Fawkes."""
 
@@ -22,8 +30,11 @@ bot = discord.Bot(description=description, intents=intents)
 @bot.event
 async def on_ready():
     await utils.init_bot(bot)
-    print(f"Logged in as {bot.user} (ID: {bot.user.id if bot.user is not None else 0})")
-    print("------")
+    logger.info(
+        "Logged in as %s (ID: %s)",
+        bot.user,
+        bot.user.id if bot.user is not None else 0,
+    )
 
 
 async def getOptionStr(ctx: discord.ApplicationContext, option):
@@ -100,7 +111,7 @@ async def on_application_command_error(ctx: discord.ApplicationContext, error):
             await channel.send(message)
     try:
         await ctx.send_followup(f"Failed unexpectedly", ephemeral=True)
-        print(error.with_traceback())
+        logger.exception("Unexpected application command error", exc_info=error)
     except RuntimeError:
         await ctx.send("Failed unexpectedly")
     raise error
@@ -345,4 +356,13 @@ async def current_season(ctx: discord.ApplicationContext):
     )
 
 
-bot.run(constants.discord_bot_token)
+async def main():
+    if not constants.discord_bot_token:
+        raise RuntimeError(
+            "Discord bot token missing. Set DISCORD_BOT_TOKEN or configure discord_token in MongoDB."
+        )
+    await bot.start(constants.discord_bot_token)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

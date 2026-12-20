@@ -1,7 +1,6 @@
 import discord
 import constants
 from crew.logic import AddCrewLogic, EditCrewLogic
-from crew import logic
 import utils
 
 

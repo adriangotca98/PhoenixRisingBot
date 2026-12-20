@@ -32,21 +32,27 @@ class TransferModal(discord.ui.Modal):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        number_of_accounts = -1
+        number_of_accounts = 1
         try:
             number_of_accounts = int(str(self.children[0].value))
         except ValueError:
             number_of_accounts = 1
-        finally:
-            await interaction.response.edit_message(view=self.view)
-            message = await logic.processTransfer(
-                self.ctx,
-                self.user,
-                self.crew_from,
-                self.crew_to,
-                number_of_accounts,
-                self.season,
-                self.ping,
-                self.should_kick,
+        if number_of_accounts < 1:
+            await interaction.response.send_message(
+                "Number of accounts must be at least 1.",
+                ephemeral=True,
+                delete_after=60,
             )
-            await self.ctx.send_followup(message, ephemeral=True, delete_after=60)
+            return
+        await interaction.response.edit_message(view=self.view)
+        message = await logic.processTransfer(
+            self.ctx,
+            self.user,
+            self.crew_from,
+            self.crew_to,
+            number_of_accounts,
+            self.season,
+            self.ping,
+            self.should_kick,
+        )
+        await self.ctx.send_followup(message, ephemeral=True, delete_after=60)
