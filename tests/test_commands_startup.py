@@ -1,4 +1,5 @@
 import os
+import logging
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,9 @@ import commands
 
 
 class CommandStartupTests(unittest.TestCase):
+    def test_discord_client_logging_is_disabled(self):
+        self.assertTrue(logging.getLogger("discord.client").disabled)
+
     def test_main_uses_pycord_run_lifecycle(self):
         with patch.object(commands.constants, "discord_bot_token", "test-token"), patch.object(
             commands.bot, "run"
