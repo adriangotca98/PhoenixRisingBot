@@ -1,5 +1,9 @@
 from dataclasses import dataclass
+import logging
 from typing import Any
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -16,6 +20,8 @@ class Crew:
 
     @classmethod
     def from_document(cls, document: dict[str, Any]) -> "Crew":
+        if not isinstance(document.get("key"), str) or not document["key"]:
+            logger.warning("Ignoring crew document without a valid key")
         return cls(
             key=str(document["key"]),
             name=str(document.get("name", "")),
@@ -43,16 +49,30 @@ class Move:
         try:
             player_id = int(document["player"])
         except (KeyError, TypeError, ValueError) as exc:
+            logger.warning("Invalid move player id: %r", document.get("player"))
             raise ValueError("Move document has an invalid player id.") from exc
         try:
             crew_from = str(document["crew_from"])
             crew_to = str(document["crew_to"])
             season = int(document["season"])
         except (KeyError, TypeError, ValueError) as exc:
+            logger.warning(
+                "Move document is missing transfer details: player=%r crew_from=%r crew_to=%r season=%r",
+                document.get("player"),
+                document.get("crew_from"),
+                document.get("crew_to"),
+                document.get("season"),
+            )
             raise ValueError("Move document is missing transfer details.") from exc
         try:
             number_of_accounts = int(document.get("number_of_accounts", 1))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
+            logger.warning(
+                "Invalid number_of_accounts in move for player %s: %r; defaulting to 1",
+                player_id,
+                document.get("number_of_accounts"),
+                exc_info=False,
+            )
             number_of_accounts = 1
         if number_of_accounts < 1:
             number_of_accounts = 1

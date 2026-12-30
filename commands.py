@@ -65,13 +65,26 @@ async def on_application_command_completion(ctx: discord.ApplicationContext):
         discriminator = (
             f"#{ctx.author.discriminator}" if ctx.author.discriminator != "0" else ""
         )
+        logger.info(
+            "Application command completed: /%s by %s (ID: %s)",
+            getattr(ctx.command, "name", "unknown"),
+            f"{ctx.author.name}{discriminator}",
+            ctx.author.id,
+        )
         message = (
             f"**{ctx.author.name}{discriminator}** has sent the following command:"
             f"**/{ctx.command.name} {args}**"
         )
-        channel = await bot.fetch_channel(constants.loggingChannelId)
-        if isinstance(channel, discord.TextChannel):
-            await channel.send(message)
+        try:
+            channel = await bot.fetch_channel(constants.loggingChannelId)
+            if isinstance(channel, discord.TextChannel):
+                await channel.send(message)
+        except (discord.errors.Forbidden, discord.errors.HTTPException, discord.errors.NotFound):
+            logger.warning(
+                "Could not send command completion audit for /%s",
+                getattr(ctx.command, "name", "unknown"),
+                exc_info=True,
+            )
 
 
 @bot.event
@@ -79,6 +92,12 @@ async def on_application_command_error(ctx: discord.ApplicationContext, error):
     if isinstance(error, commands.MissingRole) or isinstance(
         error, commands.MissingPermissions
     ):
+        logger.warning(
+            "Authorization rejected /%s for %s (ID: %s)",
+            getattr(ctx.command, "name", "unknown"),
+            getattr(ctx.author, "name", "unknown"),
+            getattr(ctx.author, "id", 0),
+        )
         if ctx.author is not None:
             await ctx.send_response(
                 "<@"
@@ -105,9 +124,16 @@ async def on_application_command_error(ctx: discord.ApplicationContext, error):
             f"**{ctx.author.name}{discriminator}** tried to send the following command: "
             f"**/{ctx.command.name} {args}**, but it error out."
         )
-        channel = await bot.fetch_channel(constants.loggingChannelId)
-        if isinstance(channel, discord.TextChannel):
-            await channel.send(message)
+        try:
+            channel = await bot.fetch_channel(constants.loggingChannelId)
+            if isinstance(channel, discord.TextChannel):
+                await channel.send(message)
+        except (discord.errors.Forbidden, discord.errors.HTTPException, discord.errors.NotFound):
+            logger.warning(
+                "Could not send command failure audit for /%s",
+                getattr(ctx.command, "name", "unknown"),
+                exc_info=True,
+            )
     try:
         await ctx.send_followup(f"Failed unexpectedly", ephemeral=True)
         logger.exception("Unexpected application command error", exc_info=error)

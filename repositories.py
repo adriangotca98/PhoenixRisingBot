@@ -1,6 +1,10 @@
+import logging
 from typing import Any, Iterable
 
 from models import Crew, Move
+
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigRepository:
@@ -98,7 +102,12 @@ class MoveRepository:
         for document in documents:
             try:
                 moves.append(Move.from_document(document))
-            except ValueError:
+            except ValueError as exc:
+                logger.warning(
+                    "Skipping invalid move document for player %r: %s",
+                    document.get("player") if isinstance(document, dict) else None,
+                    exc,
+                )
                 continue
         moves.sort(key=lambda move: move.season)
         return moves

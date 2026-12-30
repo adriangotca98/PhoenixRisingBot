@@ -1,4 +1,5 @@
 import discord
+import logging
 import constants
 import utils
 from members import logic as members_logic
@@ -8,6 +9,9 @@ from transfer_service import (
     validate_destination,
     validate_history,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 async def unregisterTransfer(
@@ -286,8 +290,19 @@ async def processMovement(
 ) -> str:
     historyCheck = checkHistory(player, crewFrom, season)
     if not historyCheck[0]:
+        logger.info(
+            "Transfer rejected for player %s (ID: %s): %s",
+            getattr(player, "name", "unknown"),
+            getattr(player, "id", 0),
+            historyCheck[1],
+        )
         return historyCheck[1]
     if not checkForNumberOfAccounts(player, crewFrom, season, numberOfAccounts):
+        logger.info(
+            "Transfer rejected for player %s (ID: %s): too many accounts",
+            getattr(player, "name", "unknown"),
+            getattr(player, "id", 0),
+        )
         return (
             "The player has too many accounts registered to transfer with this transfer included. "
             "Check the multiple or remove from the existing transfers for this player first."
@@ -301,6 +316,15 @@ async def processMovement(
         should_kick=bool(shouldKick),
     )
     constants.moveRepository.replace(move)
+    logger.info(
+        "Transfer registered: player=%s (ID: %s) from=%s to=%s accounts=%s season=%s",
+        getattr(player, "name", "unknown"),
+        getattr(player, "id", 0),
+        crewFrom,
+        crewTo,
+        numberOfAccounts,
+        season,
+    )
     crewFromData = constants.crewCollection.find_one({"key": crewFrom}, {"_id": 0})
     if crewFromData is not None:
         outMessage = await utils.getMessage(
@@ -329,13 +353,20 @@ async def processMovement(
 async def makeTransfers(ctx: discord.ApplicationContext):
     currentSeason = utils.getCurrentSeason(constants.configCollection)
     if ctx.guild is None:
+        logger.warning("Could not process season %s transfers because guild is unavailable", currentSeason)
         return "Something is terribly wrong. Contact server admins."
     transfers = list(constants.movesCollection.find({"season": currentSeason}))
+    logger.info("Processing %s transfer(s) for season %s", len(transfers), currentSeason)
     crewsToUpdateMembers = set()
     for transfer in transfers:
         try:
             player = await ctx.guild.fetch_member(transfer["player"])
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            logger.warning(
+                "Skipping season %s transfer for unavailable player ID %s",
+                currentSeason,
+                transfer.get("player"),
+            )
             constants.movesCollection.delete_many({"player": transfer["player"]})
             continue
         await addOrRemoveRoleAndUpdateMultiple(
