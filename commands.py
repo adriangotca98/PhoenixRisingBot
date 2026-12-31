@@ -16,6 +16,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logging.getLogger("discord.client").disabled = True
+logging.getLogger("discord.gateway").disabled = True
 logger = logging.getLogger("eternal_phoenix_bot")
 
 description = """Eternal Phoenix family bot, Fawkes."""
