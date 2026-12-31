@@ -99,7 +99,7 @@ commandsMessages = {
     "add_crew_part_2": "Enter the short name of the crew (e.g. ice)",
     "ban": "# Banning Time!\nSelect user to ban from the server below:",
     "cancel_transfer": "# Cancel Transfer?\nIf you wish to cancel an input transfer, complete the following fields and submit:",
-    "current_season": _current_season_message,
+    "current_season": _current_season_message(),
     "edit_crew": "# Edit crew\nYou can edit short or long crew names. Effects:\n- editing short crew name edits also the names of the channels of the associated crew\n- editing long names edits all messages where the long name of the crew appears.\n- editing wildcard schedule link will edit the output of `/get_crew` command.\n- editing min RP will edit the output of `/get_crew` command.",
     "edit_crew_part_2": lambda fieldName: f"New value for '{fieldName}'",
     "end_push": "# End push\nEnds and stops tracking for a push crew. Does not delete channels or roles, nor modify people roles.",
@@ -112,7 +112,7 @@ commandsMessages = {
     "score": "# Crew Score\nSelect a crew below to update its end of season score:",
     "start_push_part_1": "# Start a push\nStarts tracking for a push crew, with a few arguments needed below:",
     "start_push_part_2": "Give the crew name (Shown name):",
-    "transfer": _transfer_message,
+    "transfer": _transfer_message(),
     "unban": "# Undo Ban\nInput the discord name of a user you wish to lift a ban from:",
 }
 availableFieldsToEditInCrew = [
