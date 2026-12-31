@@ -1,14 +1,14 @@
 import os
 import logging
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("PYTHON_TESTING", "1")
 
 import commands
 
 
-class CommandStartupTests(unittest.TestCase):
+class CommandStartupTests(unittest.IsolatedAsyncioTestCase):
     def test_discord_library_logging_is_disabled(self):
         self.assertTrue(logging.getLogger("discord.client").disabled)
         self.assertTrue(logging.getLogger("discord.gateway").disabled)
@@ -27,6 +27,16 @@ class CommandStartupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Discord bot token missing"):
                 commands.main()
         bot_run.assert_not_called()
+
+    async def test_current_season_sends_fresh_message(self):
+        ctx = AsyncMock()
+        message = "# Current Season\nWe are currently in season 170"
+        with patch("utils.getCurrentSeason", return_value=170):
+            await commands.current_season.callback(ctx)
+        ctx.send_response.assert_awaited_once_with(
+            message, ephemeral=True, delete_after=60
+        )
+        self.assertIsInstance(commands.constants.commandsMessages["current_season"], str)
 
 
 if __name__ == "__main__":

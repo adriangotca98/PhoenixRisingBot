@@ -23,8 +23,8 @@ class ConstantsTests(unittest.TestCase):
 
     def test_dynamic_command_messages_include_current_season(self):
         with patch("utils.getCurrentSeason", return_value=170):
-            self.assertIn("season 170", constants.commandsMessages["current_season"]())
-            self.assertIn("current season is 170", constants.commandsMessages["transfer"]())
+            self.assertIn("season 170", constants._current_season_message())
+            self.assertIn("current season is 170", constants._transfer_message())
 
 
 if __name__ == "__main__":

@@ -379,7 +379,7 @@ async def makeTransfers(ctx: discord.ApplicationContext):
 @commands.has_role("Eternal Phoenix")
 async def current_season(ctx: discord.ApplicationContext):
     await ctx.send_response(
-        constants.commandsMessages["current_season"](), ephemeral=True, delete_after=60
+        constants._current_season_message(), ephemeral=True, delete_after=60
     )
 
 
