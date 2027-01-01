@@ -38,6 +38,21 @@ class CommandStartupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsInstance(commands.constants.commandsMessages["current_season"], str)
 
+    async def test_transfer_sends_fresh_message(self):
+        ctx = AsyncMock()
+        message = (
+            "# Player Transfer\n"
+            "Complete the below fields to register an upcoming player transfer "
+            "(please note that current season is 170):"
+        )
+        with patch("utils.getCurrentSeason", return_value=170), patch(
+            "commands.TransferView", return_value="transfer view"
+        ):
+            await commands.transfer.callback(ctx)
+        ctx.send_response.assert_awaited_once_with(
+            message, view="transfer view", ephemeral=True, delete_after=600
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

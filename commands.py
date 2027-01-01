@@ -341,7 +341,7 @@ async def kick(ctx: discord.ApplicationContext):
 @commands.has_any_role("Phoenix Family Leadership", "Fawkes Access")
 async def transfer(ctx: discord.ApplicationContext):
     await ctx.send_response(
-        constants.commandsMessages["transfer"](),
+        constants._transfer_message(),
         view=TransferView(ctx),
         ephemeral=True,
         delete_after=600,
